@@ -1,53 +1,48 @@
 # Diagnostics MCP Server
 
-> **HTTP MCP server with 5 diagnostic tools providing real-time access to ALL VS Code diagnostics (TypeScript, ESLint, Prettier, and all installed extensions)**
+> **MCP server with 5 diagnostic tools providing real-time access to ALL VS Code diagnostics (TypeScript, ESLint, Prettier, and all installed extensions)**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Version](https://img.shields.io/badge/version-1.0.15-blue.svg)](https://github.com/Maaz0313-png/Diagnostics-MCP)
 
-## 🎯 Overview
+## Overview
 
 This Model Context Protocol (MCP) server provides AI agents with real-time access to all diagnostics from your VS Code workspace, including:
 
-- ✅ **TypeScript/JavaScript** errors and warnings
-- ✅ **ESLint** linting issues
-- ✅ **Prettier** formatting issues
-- ✅ **All Language Servers** (Python, Go, Rust, etc.)
-- ✅ **All VS Code Extensions** diagnostics
-- ✅ **Real-time updates** as you code
+- TypeScript/JavaScript errors and warnings
+- ESLint linting issues
+- Prettier formatting issues
+- All Language Servers (Python, Go, Rust, etc.)
+- All VS Code Extensions diagnostics
+- Real-time updates as you code
 
-## ⚙️ Configuration
-
-The extension provides two configuration settings:
+## Configuration
 
 ### `diagnostics-mcp-server.autoStart`
 
 - **Type**: `boolean`
 - **Default**: `true`
-- **Description**: Automatically start HTTP MCP server when VS Code opens
+- **Description**: Automatically start the MCP server(s) when VS Code opens
 
-**To disable auto-start:**
+### `diagnostics-mcp-server.transport`
 
-1. Open VS Code Settings (Ctrl+,)
-2. Search for "diagnostics-mcp-server"
-3. Uncheck "Auto Start"
-4. Use the "Start HTTP MCP Server" command to start manually
+- **Type**: `string` — `"http"` | `"pipe"` | `"both"`
+- **Default**: `"both"`
+- **Description**: Which transport(s) to start
+
+| Value | Description |
+| ------- | ------------- |
+| `"http"` | HTTP server only (port-based, backward-compatible) |
+| `"pipe"` | Named pipe / Unix socket only (no port conflicts, stdio-friendly) |
+| `"both"` | Both transports simultaneously *(default)* |
 
 ### `diagnostics-mcp-server.port`
 
 - **Type**: `number`
 - **Default**: `3846`
-- **Description**: Port for HTTP MCP server
+- **Description**: Port for the HTTP MCP server (only used when transport is `"http"` or `"both"`)
 
-**To change the port:**
-
-1. Open VS Code Settings (Ctrl+,)
-2. Search for "diagnostics-mcp-server.port"
-3. Set your desired port number
-4. Restart the server or reload VS Code
-5. Update your MCP client configuration with the new port
-
-## 📋 Installation
+## Installation
 
 ### Step 1: Install VS Code Extension
 
@@ -58,112 +53,101 @@ Install from VS Code Marketplace:
 3. Search for "Diagnostics MCP Server"
 4. Click Install
 
-**Latest Version: 1.0.12** - Complete HTTP MCP implementation with 5 diagnostic tools, enhanced error handling, and working commands
+Or install a local build:
+
+```bash
+code --install-extension diagnostics-mcp-server-1.0.15.vsix
+```
 
 ### Step 2: Extension Auto-Start
 
-The extension automatically starts the HTTP MCP server when VS Code opens. No additional setup required!
+The extension automatically starts when VS Code opens (if `autoStart` is enabled). The pipe path is logged in the Output panel under "Diagnostics MCP Server".
 
-**Server Details:**
+### Step 3: Configure Your MCP Client
 
-- **Protocol**: HTTP with Server-Sent Events
-- **Port**: 3846 (automatically managed)
-- **Startup**: Automatic with VS Code
+The preferred transport is **stdio** via the bundled `stdio-bridge.js`. The bridge auto-discovers the correct named pipe for your workspace — no port configuration needed.
 
-### Step 3: Configure MCP Client
+---
 
-Add this to your MCP client configuration (e.g., Claude Desktop config or VS Code MCP settings):
+#### GitHub Copilot / VS Code (`.vscode/mcp.json`)
+
+VS Code substitutes `${env:USERPROFILE}` and `${workspaceFolder}`:
 
 ```json
 {
-  "mcpServers": {
-    "diagnostics": {
-      "type": "http",
-      "url": "http://127.0.0.1:3846/mcp",
-      "description": "VS Code diagnostics - all 5 tools (errors, warnings, info, health, all diagnostics)"
+  "servers": {
+    "diagnostics-mcp-server": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${env:USERPROFILE}/.vscode/extensions/maaz-tajammul.diagnostics-mcp-server-1.0.15/dist/stdio-bridge.js"
+      ],
+      "env": {
+        "DIAGNOSTICS_MCP_WORKSPACE": "${workspaceFolder}"
+      }
     }
   }
 }
 ```
 
+---
+
+#### Claude Code (`.mcp.json`)
+
+Claude Code uses `${VARNAME}` syntax (not `${env:VARNAME}`). The bridge falls back to `process.cwd()` if the workspace env var is not set:
+
+```json
+{
+  "mcpServers": {
+    "diagnostics-mcp-server": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${USERPROFILE}/.vscode/extensions/maaz-tajammul.diagnostics-mcp-server-1.0.15/dist/stdio-bridge.js"
+      ],
+      "env": {
+        "DIAGNOSTICS_MCP_WORKSPACE": "${workspaceFolder}"
+      }
+    }
+  }
+}
+```
+
+> **Note**: Claude Code does not substitute `${workspaceFolder}`, so the bridge falls back to `process.cwd()` automatically. Claude Code must be launched from the workspace root for this to work correctly.
+
+---
+
 ### Verify Connection
 
-1. **Check server status**: Visit `http://127.0.0.1:3846/health`
-2. **View logs**: VS Code Output panel → "Diagnostics MCP Server"
-3. **Test connection**: Server automatically starts when VS Code opens
+1. **View logs**: VS Code Output panel → "Diagnostics MCP Server"
+2. **Check pipe path**: Logged on startup, e.g. `\\.\pipe\diagnostics-mcp-<id>` (Windows) or `/tmp/diagnostics-mcp-<id>.sock` (Unix)
+3. **Run a tool**: Ask your AI agent to call `get_workspace_health`
 
-**Available immediately after VS Code extension installation - no additional setup required!**
+## How It Works
 
-### Usage
+The extension uses a **named pipe** (Windows) or **Unix domain socket** (macOS/Linux) instead of a TCP port. The pipe path is derived from the workspace root, so each VS Code window gets its own unique pipe — no port conflicts when you have multiple projects open simultaneously.
 
-Once configured, AI agents (like Claude, GitHub Copilot) can use these **5 MCP tools**:
-
-1. **`get_all_diagnostics`** - Get complete diagnostic information from workspace
-2. **`get_errors`** - Get only error-level diagnostics
-3. **`get_warnings`** - Get only warning-level diagnostics
-4. **`get_info`** - Get only info-level diagnostics
-5. **`get_workspace_health`** - Get workspace health score (0-100)
-
-## 🔧 How It Works
-
-This extension uses an **HTTP MCP Server** architecture:
-
-```
-┌─────────────────────────────────────────────────────┐
-│  AI Agent (Claude, GitHub Copilot)                 │
-│  ↓                                                  │
-│  HTTP MCP Protocol (port 3846)                     │
-│  ↓                                                  │
-│  VS Code Extension (HTTP MCP Server)               │
-│  ↓                                                  │
-│  vscode.languages.getDiagnostics() API             │
-│  ↓                                                  │
-│  ALL Diagnostics (TS, ESLint, Prettier, etc.)     │
-└─────────────────────────────────────────────────────┘
+```text
+┌──────────────────────────────────────────────────────────────┐
+│  AI Agent (Claude Code, GitHub Copilot, …)                   │
+│    ↕  MCP stdio protocol                                     │
+│  stdio-bridge.js  (node process, started by MCP client)      │
+│    ↕  byte-forward over named pipe / Unix socket             │
+│  VS Code Extension  (DiagnosticsMCPServer)                   │
+│    ↓                                                         │
+│  vscode.languages.getDiagnostics() API                       │
+│    ↓                                                         │
+│  ALL Diagnostics  (TS, ESLint, Prettier, all LSPs, …)        │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-**Why Extension Required?**
+The HTTP transport (port-based) is also available for backward compatibility with clients that don't support stdio.
 
-- VS Code diagnostics are only accessible inside VS Code via the `vscode` module
-- The extension provides the bridge between VS Code APIs and the MCP server
-- This ensures you get **ALL** diagnostics from **ALL** sources, not just TypeScript
+## MCP Tools
 
-## 📦 What's Included
+### `get_all_diagnostics`
 
-- **HTTP MCP Server** - Runs on port 3846 with Server-Sent Events
-- **5 Diagnostic Tools** - Comprehensive workspace diagnostic access
-- **3 VS Code Commands** - Start/Stop/Status server control
-- **Real-time Updates** - Live diagnostic monitoring
-- **Health Scoring** - Workspace quality metrics (0-100)
-
-## 🛠️ Development
-
-### Build from Source
-
-```bash
-git clone https://github.com/Maaz0313-png/Diagnostics-MCP.git
-cd "Diagnostics MCP"
-npm install
-npm run compile
-```
-
-### Test Locally
-
-```bash
-# Test the launcher
-node index.js --help
-
-# Test with a workspace
-node index.js
-```
-
-## 📖 API Reference - 5 MCP Tools
-
-### 1. Tool: `get_all_diagnostics`
-
-Get complete diagnostic information from workspace.
-
-**Returns:**
+Get all diagnostics from all files in the workspace.
 
 ```json
 {
@@ -177,187 +161,138 @@ Get complete diagnostic information from workspace.
       "message": "Type 'string' is not assignable to type 'number'",
       "source": "ts"
     }
-  ],
-  "status": "found",
-  "timestamp": "2025-10-02T10:30:00.000Z"
+  ]
 }
 ```
 
-### 2. Tool: `get_errors`
+### `get_file_diagnostics`
 
-Get only error-level diagnostics.
+Get diagnostics for a specific file path.
 
-**Returns:**
+**Input**: `{ "filePath": "/absolute/path/to/file.ts" }`
+
+### `get_diagnostics_by_severity`
+
+Get diagnostics filtered by severity level.
+
+**Input**: `{ "severity": "error" | "warning" | "information" | "hint" }`
+
+### `get_diagnostics_summary`
+
+Get a summary of diagnostic counts by severity.
 
 ```json
 {
-  "count": 5,
-  "diagnostics": [...],
-  "severityLevel": "errors",
-  "status": "found",
-  "timestamp": "2025-10-02T10:30:00.000Z"
+  "error": 2,
+  "warning": 5,
+  "information": 1,
+  "hint": 0,
+  "total": 8,
+  "filesWithIssues": 3
 }
 ```
 
-### 3. Tool: `get_warnings`
+### `get_workspace_health`
 
-Get only warning-level diagnostics.
-
-**Returns:**
-
-```json
-{
-  "count": 3,
-  "diagnostics": [...],
-  "severityLevel": "warnings",
-  "status": "found",
-  "timestamp": "2025-10-02T10:30:00.000Z"
-}
-```
-
-### 4. Tool: `get_info`
-
-Get only info-level diagnostics.
-
-**Returns:**
-
-```json
-{
-  "count": 2,
-  "diagnostics": [...],
-  "severityLevel": "info",
-  "status": "found",
-  "timestamp": "2025-10-02T10:30:00.000Z"
-}
-```
-
-### 5. Tool: `get_workspace_health`
-
-Get workspace health score (0-100) based on diagnostics.
-
-**Returns:**
+Get overall workspace health score (0–100) based on diagnostics.
 
 ```json
 {
   "healthScore": 85,
   "status": "good",
-  "summary": {
-    "errors": 2,
-    "warnings": 5,
-    "infos": 3,
-    "total": 10
-  },
-  "timestamp": "2025-10-02T10:30:00.000Z"
+  "breakdown": { "errors": 2, "warnings": 5, "information": 1, "hint": 0 },
+  "recommendation": "Good progress! Consider addressing remaining warnings"
 }
 ```
 
-**Health Score Calculation:**
+**Health score**: errors cost 10 pts each, warnings 3, information 1, hints 0.5.
+**Status**: `excellent` (90+), `good` (70+), `fair` (50+), `poor` (30+), `critical` (<30).
 
-- Errors: -10 points each
-- Warnings: -3 points each
-- Info: -1 point each
-- Scale: 0-100 (100 = perfect health)
-- Status: excellent (90+), good (70+), fair (50+), poor (<50)
+## VS Code Commands
 
-## 🎮 VS Code Commands
+Available in Command Palette (Ctrl+Shift+P) under "Diagnostics MCP":
 
-Four commands available in Command Palette (Ctrl+Shift+P):
+| Command | Description |
+| --------- | ------------- |
+| **Start MCP Server** | Manually start the server (if autoStart is off) |
+| **Stop MCP Server** | Stop the running server |
+| **Restart MCP Server** | Stop then start (re-reads config) |
+| **MCP Server Status** | Show running state and pipe/port info |
 
-1. **🚀 Diagnostics MCP: Start HTTP MCP Server**
+## Build from Source
 
-   - Manually start the MCP server
-   - Use if server didn't auto-start or autoStart is disabled
+```bash
+git clone https://github.com/Maaz0313-png/Diagnostics-MCP.git
+cd Diagnostics-MCP
+npm install
+npm run bundle        # esbuild — bundles all dependencies into dist/
+npx vsce package --no-dependencies
+code --install-extension diagnostics-mcp-server-*.vsix
+```
 
-2. **🛑 Diagnostics MCP: Stop HTTP MCP Server**
+## Troubleshooting
 
-   - Stop the running MCP server
-   - Useful for troubleshooting
+### "Cannot find module … stdio-bridge.js"
 
-3. **🔄 Diagnostics MCP: Restart HTTP MCP Server**
+The path substitution failed. Check which MCP client you are using:
 
-   - Restart the MCP server (stop + start)
-   - Use after changing configuration settings (port, etc.)
+- **VS Code / GitHub Copilot**: use `${env:USERPROFILE}` in `.vscode/mcp.json`
+- **Claude Code**: use `${USERPROFILE}` (no `env:`) in `.mcp.json`
 
-4. **📊 Diagnostics MCP: MCP Server Status (5 Tools + Health)**
-   - View server status, current diagnostics count, and health score
-   - Quick health check of your workspace
+### "MCP error -32000: Connection closed"
 
-## 🤝 Contributing
+1. Check Output panel → "Diagnostics MCP Server" for the pipe path
+2. Ensure `transport` is `"pipe"` or `"both"` (not `"http"` only)
+3. Reload VS Code window after installing a new extension version
+4. Restart the server via Command Palette → "Diagnostics MCP: Restart MCP Server"
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+### "Could not connect to pipe … after 15s"
 
-## 📄 License
-
-MIT License - see [LICENSE](LICENSE) file for details
-
-## 🔗 Links
-
-- [GitHub Repository](https://github.com/Maaz0313-png/Diagnostics-MCP)
-- [Model Context Protocol](https://modelcontextprotocol.io)
-
-## ⚠️ Troubleshooting
-
-### "MCP server not connecting"
-
-1. Check server status: Visit `http://127.0.0.1:3846/health`
-2. View logs: VS Code Output panel → "Diagnostics MCP Server"
-3. Restart server: Use command "Diagnostics MCP: Start HTTP MCP Server"
-4. Reload VS Code window: Ctrl+Shift+P → "Reload Window"
-
-### "Port 3846 already in use"
-
-1. Stop other applications using port 3846
-2. Or change port in VS Code settings: `diagnostics-mcp-server.port`
-3. Use "Restart HTTP MCP Server" command or reload VS Code
-4. Update your MCP client config with the new port
+1. Confirm the extension is active (Output panel → "Diagnostics MCP Server")
+2. If `autoStart` is disabled, run "Start MCP Server" manually before connecting
+3. Verify the workspace path — on Windows, drive letter case matters; the bridge normalizes to lowercase automatically
 
 ### "No diagnostics returned"
 
 1. Open a workspace with code files
-2. Wait for language servers to initialize
-3. Check VS Code's Problems tab for diagnostics
+2. Wait for language servers to initialize (check VS Code's Problems tab)
+3. Call `get_diagnostics_summary` — returns zeros if no diagnostics are loaded yet
 
-## 📝 Version History
+## Version History
 
-### 1.0.14 (Current)
+### 1.0.15
 
-- ✅ Configuration settings support (autoStart, port)
-- ✅ Restart command for easy server restart
-- ✅ Configurable port number
-- ✅ Optional auto-start disable
+- Named pipe transport (workspace-scoped, no port conflicts)
+- `stdio-bridge.js` bundled — no `mcp-proxy` dependency
+- `transport` config: `"http"` | `"pipe"` | `"both"`
+- Drive letter case normalization on Windows for reliable pipe path matching
+- `process.cwd()` fallback in stdio-bridge for Claude Code compatibility
+- Renamed commands: removed "HTTP" from command titles
+- esbuild bundling — all dependencies included, no missing module errors
 
-### 1.0.12-1.0.13
+### 1.0.14
 
-- ✅ Complete HTTP MCP server implementation
-- ✅ 5 specialized diagnostic tools
-- ✅ Enhanced error handling and connection stability
-- ✅ Working VS Code commands (Start/Stop/Status)
-- ✅ Comprehensive tool documentation in metadata
-- ✅ Beautiful diagnostic icon
-- ✅ Full workspace health scoring
+- Configuration settings support (autoStart, port)
+- Restart command
+- Configurable port number
 
-### 1.0.11
+### 1.0.12–1.0.13
 
-- ✅ Enhanced connection stability for empty diagnostics
-- ✅ HTTP transport implementation
+- Complete HTTP MCP server implementation
+- 5 specialized diagnostic tools
+- VS Code commands (Start/Stop/Status)
+- Workspace health scoring
 
-### 1.0.10
+### 1.0.0
 
-- ✅ Added severity-specific tools (get_errors, get_warnings, get_info)
+- Initial release
+- Basic VS Code diagnostics integration
 
-### 1.0.0 (Initial Release)
+## License
 
-- ✅ Basic VS Code diagnostics integration
-- ✅ Support for all language servers and extensions
+MIT — see [LICENSE](LICENSE)
 
-## 💡 Use Cases
+## Links
 
-- **AI-Powered Code Review**: Let AI agents analyze all code issues
-- **Automated Quality Checks**: Monitor workspace health in real-time
-- **Smart Refactoring**: AI can see all diagnostics before suggesting changes
-- **Learning Assistant**: Help users understand and fix code issues
-- **CI/CD Integration**: Pre-commit diagnostic analysis
-
----
-
-**Made with ❤️ by Maaz Tajammul**
+- [GitHub Repository](https://github.com/Maaz0313-png/Diagnostics-MCP)
+- [Model Context Protocol](https://modelcontextprotocol.io)
